@@ -28,13 +28,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.melodist.playback.PlaybackManager
+import kotlin.math.PI
+import kotlin.math.cos
 
 /**
  * 播放器进度滑块与时间显示组件。
@@ -47,6 +51,8 @@ fun PlayerProgressSlider(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    visualizerBars: FloatArray? = null,
+    waveColor: Color? = null,
 ) {
     val isFromCache by PlaybackManager.isCurrentTrackFromCache.collectAsState()
     val fileCacheFraction by PlaybackManager.fileCacheFraction.collectAsState()
@@ -55,6 +61,7 @@ fun PlayerProgressSlider(
     val interactionSource = remember { MutableInteractionSource() }
 
     val durationSafe = durationMs.coerceAtLeast(1L)
+    val smoothedBars = rememberSmoothedBands(visualizerBars)
     val initialPosMs = PlaybackManager.currentPositionMs.value.coerceIn(0L, durationSafe)
     val initialFraction = (initialPosMs.toFloat() / durationSafe).coerceIn(0f, 1f)
     val sliderState = remember { SliderState(initialFraction) }
@@ -132,6 +139,53 @@ fun PlayerProgressSlider(
                     val centerY = size.height / 2f
                     val activeWidth = size.width * currentFraction
                     val cachedWidth = size.width * actualCacheFraction
+
+                    // 音频可视化：平滑波浪叠在进度条上（方形封面模式）
+                    val bars = smoothedBars.value
+                    if (bars.isNotEmpty()) {
+                        var maxAmplitude = 0f
+                        for (value in bars) {
+                            if (value > maxAmplitude) maxAmplitude = value
+                        }
+                        // 静音/无数据时整条不画，避免一排 0 振幅的小点
+                        if (maxAmplitude > 0.02f) {
+                            val waveHalfHeight = 11.dp.toPx()
+                            val samples = 160
+                            val lastIndex = bars.size - 1
+                            fun amplitudeAt(i: Int): Float {
+                                if (lastIndex <= 0) return bars[0]
+                                val exact = i * lastIndex.toFloat() / samples
+                                val i0 = exact.toInt().coerceIn(0, lastIndex)
+                                val i1 = (i0 + 1).coerceAtMost(lastIndex)
+                                val t = ((1f - cos((exact - i0) * PI.toFloat())) / 2f).coerceIn(0f, 1f)
+                                return (bars[i0] * (1f - t) + bars[i1] * t).coerceIn(0f, 1f)
+                            }
+
+                            val wavePath = Path()
+                            wavePath.moveTo(0f, centerY)
+                            for (i in 0..samples) {
+                                val x = size.width * i / samples
+                                val y = centerY - amplitudeAt(i) * waveHalfHeight
+                                wavePath.lineTo(x, y)
+                            }
+                            wavePath.lineTo(size.width, centerY)
+                            wavePath.close()
+
+                            val waveAccent = waveColor ?: effectiveAccent
+                            drawPath(
+                                path = wavePath,
+                                brush =
+                                    Brush.horizontalGradient(
+                                        colors =
+                                            listOf(
+                                                waveAccent.copy(alpha = 0.26f),
+                                                waveAccent.copy(alpha = 0.62f),
+                                                waveAccent.copy(alpha = 0.26f),
+                                            ),
+                                    ),
+                            )
+                        }
+                    }
 
                     // 未播放底轨
                     drawLine(

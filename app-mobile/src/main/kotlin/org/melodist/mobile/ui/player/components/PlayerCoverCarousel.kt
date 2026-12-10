@@ -2,9 +2,13 @@ package org.melodist.mobile.ui.player.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -36,7 +41,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -52,6 +63,9 @@ import org.melodist.mobile.util.MobileCoverCacheResolver
 import org.melodist.model.Song
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -65,6 +79,10 @@ fun PlayerCoverCarousel(
     onLongClick: (() -> Unit)? = null,
     shadowTint: Color = Color(0xFF0D1016),
     isDark: Boolean = isAppInDarkTheme(),
+    circleCover: Boolean = false,
+    rotateCover: Boolean = false,
+    visualizerBars: FloatArray? = null,
+    visualizerColor: Color = Color.White,
     bottomOverlay: (@Composable BoxScope.(dragFraction: Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -120,7 +138,9 @@ fun PlayerCoverCarousel(
     ) {
         val density = LocalDensity.current
         val coverFraction = if (maxHeight < maxWidth) 0.96f else 0.92f
-        val coverWidthDp = minOf(maxWidth, maxHeight) * coverFraction
+        // 圆形封面等比缩小，给四周的波浪环留出空间
+        val effectiveFraction = if (circleCover) minOf(coverFraction, 0.82f) else coverFraction
+        val coverWidthDp = minOf(maxWidth, maxHeight) * effectiveFraction
         val coverWidthPx = with(density) { coverWidthDp.toPx() }
         val spacingPx = maxOf(with(density) { 24.dp.toPx() }, coverWidthPx * 0.09f)
         val fullStepPx = coverWidthPx + spacingPx
@@ -383,6 +403,10 @@ fun PlayerCoverCarousel(
                             scale = scale,
                             shadowTint = shadowTint,
                             isDark = isDark,
+                            circleCover = circleCover,
+                            rotateCover = rotateCover && isCenter,
+                            visualizerBars = if (isCenter) visualizerBars else null,
+                            visualizerColor = visualizerColor,
                             overlay = overlayComposable,
                             modifier =
                                 Modifier.graphicsLayer {
@@ -404,6 +428,10 @@ private fun CoverCard(
     scale: Float,
     shadowTint: Color,
     isDark: Boolean,
+    circleCover: Boolean = false,
+    rotateCover: Boolean = false,
+    visualizerBars: FloatArray? = null,
+    visualizerColor: Color = Color.White,
     overlay: (@Composable BoxScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -412,7 +440,30 @@ private fun CoverCard(
             MobileCoverCacheResolver.resolveCandidates(song)
         }
 
-    val cardShape = RoundedCornerShape(8.dp)
+    val cardShape = if (circleCover) CircleShape else RoundedCornerShape(8.dp)
+
+    val animatedBars = rememberSmoothedBands(visualizerBars)
+    val fillBands = rememberThrottledBands(animatedBars, intervalMs = 100L)
+
+    // 细线纹理用实体描边（Path + Stroke），保证线条清晰不发虚
+
+    val rotationDegrees =
+        if (rotateCover && circleCover) {
+            val rotation = rememberInfiniteTransition(label = "cover_rotation")
+            val angle by
+                rotation.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec =
+                        infiniteRepeatable(
+                            animation = tween(durationMillis = 24_000, easing = LinearEasing),
+                        ),
+                    label = "cover_rotation_angle",
+                )
+            angle
+        } else {
+            0f
+        }
 
     // 封面投影层
     val spotColor =
@@ -462,6 +513,89 @@ private fun CoverCard(
                 }.then(modifier),
         contentAlignment = Alignment.Center,
     ) {
+        // 圆形封面 + 可视化：细线填充层（30Hz 重建）与波浪环层（逐帧）分开，各自独立失效
+        if (circleCover) {
+            Canvas(modifier = Modifier.matchParentSize().graphicsLayer()) {
+                val fillBars = fillBands.value
+                if (fillBars.size < 2) return@Canvas
+                var fillMax = 0f
+                for (value in fillBars) {
+                    if (value > fillMax) fillMax = value
+                }
+                if (fillMax <= 0.02f) return@Canvas
+
+                val bandCount = fillBars.size
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val coverRadius = size.minDimension / 2f
+                val baseRadius = coverRadius + 4.dp.toPx()
+                val maxWave = size.minDimension * 0.10f
+                // 实体描边细线：按"缝隙≈一条线宽"排布，线条清晰不发虚
+                val lineWidth = 0.8.dp.toPx()
+                val startRadius = coverRadius + 1.2.dp.toPx()
+                val circumference = 2f * PI.toFloat() * baseRadius
+                val lineCount = (circumference / (lineWidth * 2f)).toInt().coerceIn(200, 760)
+                val combPath = Path()
+                for (fi in 0 until lineCount) {
+                    val t = fi.toFloat() / lineCount
+                    val scaled = t * bandCount
+                    val band0 = scaled.toInt() % bandCount
+                    val band1 = (band0 + 1) % bandCount
+                    val frac = scaled - scaled.toInt()
+                    val blend = ((1f - cos(frac * PI.toFloat())) / 2f).coerceIn(0f, 1f)
+                    val amplitude = (fillBars[band0] * (1f - blend) + fillBars[band1] * blend).coerceIn(0f, 1f)
+                    val outer = baseRadius + amplitude * maxWave
+                    val angle = t * 2f * PI.toFloat() - (PI / 2f).toFloat()
+                    val dx = cos(angle)
+                    val dy = sin(angle)
+                    combPath.moveTo(center.x + dx * startRadius, center.y + dy * startRadius)
+                    combPath.lineTo(center.x + dx * outer, center.y + dy * outer)
+                }
+                drawPath(
+                    path = combPath,
+                    color = visualizerColor.copy(alpha = 0.22f),
+                    style = Stroke(width = lineWidth),
+                )
+            }
+
+            Canvas(modifier = Modifier.matchParentSize().graphicsLayer()) {
+                val bars = animatedBars.value
+                if (bars.size < 2) return@Canvas
+                var maxAmplitude = 0f
+                for (value in bars) {
+                    if (value > maxAmplitude) maxAmplitude = value
+                }
+                // 静音/无数据时整圈不画，避免一圈 0 振幅的小点
+                if (maxAmplitude <= 0.02f) return@Canvas
+
+                val count = bars.size
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val baseRadius = size.minDimension / 2f + 4.dp.toPx()
+                val maxWave = size.minDimension * 0.10f
+                val steps = 200
+                val wavePath = Path()
+                for (i in 0..steps) {
+                    val t = i.toFloat() / steps
+                    val scaled = t * count
+                    val i0 = scaled.toInt() % count
+                    val i1 = (i0 + 1) % count
+                    val frac = scaled - scaled.toInt()
+                    val blend = ((1f - cos(frac * PI.toFloat())) / 2f).coerceIn(0f, 1f)
+                    val amplitude = (bars[i0] * (1f - blend) + bars[i1] * blend).coerceIn(0f, 1f)
+                    val radius = baseRadius + amplitude * maxWave
+                    val angle = t * 2f * PI.toFloat() - (PI / 2f).toFloat()
+                    val x = center.x + cos(angle) * radius
+                    val y = center.y + sin(angle) * radius
+                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                }
+                wavePath.close()
+                drawPath(
+                    path = wavePath,
+                    color = visualizerColor.copy(alpha = 0.62f),
+                    style = Stroke(width = 1.2.dp.toPx()),
+                )
+            }
+        }
+
         // 阴影层
         Spacer(
             modifier =
@@ -497,7 +631,10 @@ private fun CoverCard(
                 elevation = 0.dp,
                 border = null,
                 crossfade = false,
-                modifier = Modifier.fillMaxSize(),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationZ = rotationDegrees },
             )
             overlay?.invoke(this)
         }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.AlertDialog
@@ -162,6 +163,16 @@ fun SettingsPlaybackSection(
                 checked = settings.allowSimultaneousPlayback,
                 onCheckedChange = {
                     AppSettingsManager.setAllowSimultaneousPlayback(it)
+                },
+            )
+
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Wifi,
+                title = "仅 Wi-Fi 预取封面",
+                subtitle = "播放页预取后续 5 首封面与配色，移动网络下跳过",
+                checked = settings.prefetchOnWifiOnly,
+                onCheckedChange = {
+                    AppSettingsManager.setPrefetchOnWifiOnly(it)
                 },
             )
 

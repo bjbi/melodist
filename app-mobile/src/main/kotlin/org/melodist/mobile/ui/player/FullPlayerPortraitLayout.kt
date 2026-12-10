@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,6 +78,13 @@ internal fun FullPlayerPortraitLayout(
     contentSecondary: Color,
     contentTertiary: Color,
     menuContainerColor: Color,
+    circleCover: Boolean = false,
+    coverRotationEnabled: Boolean = false,
+    visualizerEnabled: Boolean = false,
+    visualizerBars: FloatArray? = null,
+    visualizerCircleColor: Color = contentPrimary,
+    visualizerProgressColor: Color = animatedAccentColor,
+    onOpenDisplayOptions: () -> Unit = {},
     lyricsDismissModifier: Modifier,
     onCollapse: () -> Unit,
     onPlayNext: () -> Unit,
@@ -124,6 +135,21 @@ internal fun FullPlayerPortraitLayout(
                                 onClick = onCollapse,
                             ),
                 )
+
+                // 右上角显示选项入口
+                IconButton(
+                    onClick = onOpenDisplayOptions,
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(if (isCompact) 28.dp else 32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "播放页显示选项",
+                        tint = contentSecondary,
+                    )
+                }
             }
 
             // 封面与歌词区域
@@ -170,6 +196,10 @@ internal fun FullPlayerPortraitLayout(
                             onLongClick = { onLongClickCover(song) },
                             shadowTint = monetColors.shadowTint,
                             isDark = isDark,
+                            circleCover = circleCover,
+                            rotateCover = coverRotationEnabled,
+                            visualizerBars = if (visualizerEnabled && circleCover) visualizerBars else null,
+                            visualizerColor = visualizerCircleColor,
                         )
                     } else {
                         var lyricDragX by remember { mutableFloatStateOf(0f) }
@@ -249,6 +279,8 @@ internal fun FullPlayerPortraitLayout(
                     accentColor = animatedAccentColor,
                     onSeekTo = onSeekTo,
                     textColor = contentSecondary,
+                    visualizerBars = if (visualizerEnabled && !circleCover) visualizerBars else null,
+                    waveColor = visualizerProgressColor,
                 )
 
                 Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 12.dp))

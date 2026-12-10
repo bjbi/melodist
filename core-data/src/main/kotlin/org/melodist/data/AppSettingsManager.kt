@@ -17,6 +17,27 @@ import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.AudioQualityTier
 import java.io.File
 
+/** 音频可视化配色预设。Album 表示跟随专辑封面取色，Theme 表示跟随应用主题色。 */
+enum class VisualizerColorPreset(
+    val label: String,
+    val argb: Long?,
+) {
+    Album("跟随专辑", null),
+    Theme("跟随主题", null),
+    White("白", 0xFFFFFFFF),
+    LightBlue("浅蓝", 0xFF7FB6FF),
+    Purple("紫", 0xFFB388FF),
+    Green("绿", 0xFF69D9A0),
+    Amber("琥珀", 0xFFFFC46B),
+    Rose("玫红", 0xFFFF7FA8),
+    ;
+
+    companion object {
+        fun fromName(name: String?): VisualizerColorPreset =
+            entries.firstOrNull { it.name == name } ?: Album
+    }
+}
+
 enum class LyricFontSize(
     val label: String,
     val scaleFactor: Float,
@@ -179,6 +200,13 @@ data class AppSettings(
     val enableTvDlnaRenderer: Boolean = true,
     val tvRemoteMaxVolumePercent: Int = 50,
     val enableBackgroundMessageNotification: Boolean = true,
+    // 播放页显示状态
+    val coverShapeCircle: Boolean = false,
+    val coverRotation: Boolean = false,
+    val enableAudioVisualizer: Boolean = false,
+    val visualizerProgressColor: VisualizerColorPreset = VisualizerColorPreset.Album,
+    val visualizerCircleColor: VisualizerColorPreset = VisualizerColorPreset.Album,
+    val prefetchOnWifiOnly: Boolean = true,
 ) {
     // 向后兼容旧字段引用
     val enableAtmosPassthrough: Boolean get() = enableAudioPassthrough
@@ -243,6 +271,12 @@ object AppSettingsManager {
     private const val KEY_ENABLE_TV_DLNA_RENDERER = "enable_tv_dlna_renderer"
     private const val KEY_TV_REMOTE_MAX_VOLUME_PERCENT = "tv_remote_max_volume_percent"
     private const val KEY_ENABLE_BACKGROUND_MESSAGE_NOTIFICATION = "enable_background_message_notification"
+    private const val KEY_COVER_SHAPE_CIRCLE = "cover_shape_circle"
+    private const val KEY_COVER_ROTATION = "cover_rotation"
+    private const val KEY_ENABLE_AUDIO_VISUALIZER = "enable_audio_visualizer"
+    private const val KEY_VISUALIZER_PROGRESS_COLOR = "visualizer_progress_color"
+    private const val KEY_VISUALIZER_CIRCLE_COLOR = "visualizer_circle_color"
+    private const val KEY_PREFETCH_WIFI_ONLY = "prefetch_wifi_only"
 
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -354,6 +388,13 @@ object AppSettingsManager {
         val enableTvDlna = p.getBoolean(KEY_ENABLE_TV_DLNA_RENDERER, true)
         val tvRemoteMaxVol = p.getInt(KEY_TV_REMOTE_MAX_VOLUME_PERCENT, 50).coerceIn(10, 100)
         val enableBgMsgNotification = p.getBoolean(KEY_ENABLE_BACKGROUND_MESSAGE_NOTIFICATION, true)
+        val coverCircle = p.getBoolean(KEY_COVER_SHAPE_CIRCLE, false)
+        // 方形封面不允许旋转，读取时做一次兜底
+        val coverRotation = coverCircle && p.getBoolean(KEY_COVER_ROTATION, false)
+        val audioVisualizer = p.getBoolean(KEY_ENABLE_AUDIO_VISUALIZER, false)
+        val progressColorName = p.getString(KEY_VISUALIZER_PROGRESS_COLOR, VisualizerColorPreset.Album.name)
+        val circleColorName = p.getString(KEY_VISUALIZER_CIRCLE_COLOR, VisualizerColorPreset.Album.name)
+        val prefetchWifiOnly = p.getBoolean(KEY_PREFETCH_WIFI_ONLY, true)
 
         _settings.value =
             AppSettings(
@@ -395,6 +436,12 @@ object AppSettingsManager {
                 enableTvDlnaRenderer = enableTvDlna,
                 tvRemoteMaxVolumePercent = tvRemoteMaxVol,
                 enableBackgroundMessageNotification = enableBgMsgNotification,
+                coverShapeCircle = coverCircle,
+                coverRotation = coverRotation,
+                enableAudioVisualizer = audioVisualizer,
+                visualizerProgressColor = VisualizerColorPreset.fromName(progressColorName),
+                visualizerCircleColor = VisualizerColorPreset.fromName(circleColorName),
+                prefetchOnWifiOnly = prefetchWifiOnly,
             )
     }
 
@@ -638,6 +685,48 @@ object AppSettingsManager {
     fun setAllowSimultaneousPlayback(enable: Boolean) {
         _settings.value = _settings.value.copy(allowSimultaneousPlayback = enable)
         prefs?.edit()?.putBoolean(KEY_ALLOW_SIMULTANEOUS_PLAYBACK, enable)?.apply()
+    }
+
+    /** 封面形状：圆形开关。切回方形时同步关闭旋转。 */
+    fun setCoverShapeCircle(enable: Boolean) {
+        val rotation = if (enable) _settings.value.coverRotation else false
+        _settings.value = _settings.value.copy(coverShapeCircle = enable, coverRotation = rotation)
+        prefs
+            ?.edit()
+            ?.putBoolean(KEY_COVER_SHAPE_CIRCLE, enable)
+            ?.putBoolean(KEY_COVER_ROTATION, rotation)
+            ?.apply()
+    }
+
+    /** 封面旋转：仅圆形封面可用，方形下强制关闭。 */
+    fun setCoverRotation(enable: Boolean) {
+        if (enable && !_settings.value.coverShapeCircle) return
+        _settings.value = _settings.value.copy(coverRotation = enable)
+        prefs?.edit()?.putBoolean(KEY_COVER_ROTATION, enable)?.apply()
+    }
+
+    /** 音频可视化开关。 */
+    fun setEnableAudioVisualizer(enable: Boolean) {
+        _settings.value = _settings.value.copy(enableAudioVisualizer = enable)
+        prefs?.edit()?.putBoolean(KEY_ENABLE_AUDIO_VISUALIZER, enable)?.apply()
+    }
+
+    /** 进度条波浪配色。 */
+    fun setVisualizerProgressColor(preset: VisualizerColorPreset) {
+        _settings.value = _settings.value.copy(visualizerProgressColor = preset)
+        prefs?.edit()?.putString(KEY_VISUALIZER_PROGRESS_COLOR, preset.name)?.apply()
+    }
+
+    /** 圆形波浪环配色。 */
+    fun setVisualizerCircleColor(preset: VisualizerColorPreset) {
+        _settings.value = _settings.value.copy(visualizerCircleColor = preset)
+        prefs?.edit()?.putString(KEY_VISUALIZER_CIRCLE_COLOR, preset.name)?.apply()
+    }
+
+    /** 仅 Wi-Fi 下预取下一首封面与配色。 */
+    fun setPrefetchOnWifiOnly(enabled: Boolean) {
+        _settings.value = _settings.value.copy(prefetchOnWifiOnly = enabled)
+        prefs?.edit()?.putBoolean(KEY_PREFETCH_WIFI_ONLY, enabled)?.apply()
     }
 
     fun setEnableTvDlnaRenderer(enable: Boolean) {

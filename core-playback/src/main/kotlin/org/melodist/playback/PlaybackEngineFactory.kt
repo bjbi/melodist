@@ -24,6 +24,7 @@ object PlaybackEngineFactory {
 
     val loudnessProcessor = LoudnessNormalizationAudioProcessor()
     val surroundDownmixer = AntiClippingSurroundDownmixer()
+    val spectrumProcessor = AudioSpectrumAudioProcessor()
     val defaultAudioAttributes: AudioAttributes =
         AudioAttributes
             .Builder()
@@ -53,9 +54,9 @@ object PlaybackEngineFactory {
 
                 val audioProcessors =
                     if (!settings.enableAudioPassthrough) {
-                        arrayOf(surroundDownmixer, loudnessProcessor)
+                        arrayOf(surroundDownmixer, loudnessProcessor, spectrumProcessor)
                     } else {
-                        arrayOf(loudnessProcessor)
+                        arrayOf(loudnessProcessor, spectrumProcessor)
                     }
 
                 @Suppress("DEPRECATION")

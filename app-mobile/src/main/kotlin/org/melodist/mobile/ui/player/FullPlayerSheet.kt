@@ -98,8 +98,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.launch
-import org.melodist.api.MusicApiService
-import org.melodist.api.getSongCommentCount
+import org.melodist.api.UserSession
 import org.melodist.mobile.ui.components.AudioQualityBottomSheet
 import org.melodist.mobile.ui.components.FullScreenCoverViewer
 import org.melodist.mobile.ui.components.SongActionBottomSheet
@@ -119,6 +118,11 @@ import org.melodist.model.Song
 import org.melodist.playback.ListenTogetherManager
 import org.melodist.playback.PlaybackLoopMode
 import org.melodist.playback.PlaybackManager
+import org.melodist.playback.AudioVisualizerController
+import org.melodist.data.AppSettingsManager
+import org.melodist.data.VisualizerColorPreset
+import org.melodist.mobile.ui.player.components.PlayerDisplayOptionsSheet
+import org.melodist.mobile.ui.player.components.PlayerCoverPrefetcher
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -155,6 +159,9 @@ fun FullPlayerSheet(
     val isRadioMode by PlaybackManager.isRadioMode.collectAsState()
     val isMuted by PlaybackManager.isMuted.collectAsState()
     var displayMode by remember { mutableStateOf(PlayerDisplayMode.Cover) }
+    var showDisplayOptions by remember { mutableStateOf(false) }
+    val appSettings by AppSettingsManager.settings.collectAsState()
+    val visualizerBands by AudioVisualizerController.bands.collectAsState()
 
     val isFavSupported = remember(song) { PlaybackManager.isSongFavoriteSupported(song) }
     val isFavorite =
@@ -167,10 +174,22 @@ fun FullPlayerSheet(
     val remoteNextSong by PlaybackManager.remoteNextSong.collectAsState()
     val isRemoteActive by PlaybackManager.isRemoteActive.collectAsState()
 
-    LaunchedEffect(song?.songId) {
-        val songId = song?.songId ?: 0L
-        if (songId > 0L && song?.isLocal != true && song?.isWebDav != true) {
-            MusicApiService().getSongCommentCount(songId)
+    // 预取后 5 首的封面与 Monet 配色，切歌时直接命中缓存
+    LaunchedEffect(song?.songMid, playlist, currentIndex) {
+        if (playlist.size < 2 || currentIndex !in playlist.indices) return@LaunchedEffect
+        val upcoming =
+            buildList {
+                for (offset in 1..5) {
+                    playlist.getOrNull((currentIndex + offset) % playlist.size)?.let { add(it) }
+                }
+            }
+        if (upcoming.isNotEmpty()) {
+            PlayerCoverPrefetcher.prefetch(
+                context = context,
+                songs = upcoming,
+                limit = 5,
+                wifiOnly = appSettings.prefetchOnWifiOnly,
+            )
         }
     }
 
@@ -237,6 +256,16 @@ fun FullPlayerSheet(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // 音频可视化：仅在封面页、竖屏、正在播放且开关打开时开启 PCM 频谱分析
+    LaunchedEffect(appSettings.enableAudioVisualizer, displayMode, isPlaying, isLandscape) {
+        val active = appSettings.enableAudioVisualizer && displayMode == PlayerDisplayMode.Cover && isPlaying && !isLandscape
+        AudioVisualizerController.setEnabled(active)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { AudioVisualizerController.setEnabled(false) }
+    }
+
     val shouldHideStatusBar = isLandscape && isFullyExpanded
 
     DisposableEffect(window, view, isDark, shouldHideStatusBar) {
@@ -276,6 +305,19 @@ fun FullPlayerSheet(
     val contentPrimary = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF1C1B1F)
     val contentSecondary = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF49454F)
     val contentTertiary = if (isDark) MaterialTheme.colorScheme.outline else Color(0xFF79747E)
+    val themePrimaryColor = MaterialTheme.colorScheme.primary
+    val circleVisualizerColor =
+        when (appSettings.visualizerCircleColor) {
+            VisualizerColorPreset.Album -> animatedHighlightColor
+            VisualizerColorPreset.Theme -> themePrimaryColor
+            else -> appSettings.visualizerCircleColor.argb?.let { Color(it) } ?: animatedHighlightColor
+        }
+    val progressVisualizerColor =
+        when (appSettings.visualizerProgressColor) {
+            VisualizerColorPreset.Album -> animatedAccentColor
+            VisualizerColorPreset.Theme -> themePrimaryColor
+            else -> appSettings.visualizerProgressColor.argb?.let { Color(it) } ?: animatedAccentColor
+        }
     val controlContainerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
 
     val currentTier by PlaybackManager.currentTier.collectAsState()
@@ -483,6 +525,13 @@ fun FullPlayerSheet(
                 contentSecondary = contentSecondary,
                 contentTertiary = contentTertiary,
                 menuContainerColor = menuContainerColor,
+                circleCover = appSettings.coverShapeCircle,
+                coverRotationEnabled = appSettings.coverRotation,
+                visualizerEnabled = appSettings.enableAudioVisualizer,
+                visualizerBars = visualizerBands,
+                visualizerCircleColor = circleVisualizerColor,
+                visualizerProgressColor = progressVisualizerColor,
+                onOpenDisplayOptions = { showDisplayOptions = true },
                 lyricsDismissModifier = verticalDismissModifier(displayMode == PlayerDisplayMode.Lyrics),
                 onCollapse = onCollapse,
                 onPlayNext = onPlayNext,
@@ -499,8 +548,7 @@ fun FullPlayerSheet(
         }
 
         // 音质选择弹窗
-        if (showQualitySheet) {
-            AudioQualityBottomSheet(
+        if (showQualitySheet) {            AudioQualityBottomSheet(
                 currentTier = currentTier,
                 availableTiers = availableTiers,
                 currentTrackSpec = currentTrackSpec,
@@ -526,6 +574,23 @@ fun FullPlayerSheet(
                         navigateAction()
                     }
                 },
+            )
+        }
+
+        // 播放页显示选项（封面形状 / 旋转 / 音频可视化）
+        if (showDisplayOptions) {
+            PlayerDisplayOptionsSheet(
+                circleCover = appSettings.coverShapeCircle,
+                rotateCover = appSettings.coverRotation,
+                visualizerEnabled = appSettings.enableAudioVisualizer,
+                progressColor = appSettings.visualizerProgressColor,
+                circleColor = appSettings.visualizerCircleColor,
+                onCircleCoverChange = { AppSettingsManager.setCoverShapeCircle(it) },
+                onRotateCoverChange = { AppSettingsManager.setCoverRotation(it) },
+                onVisualizerChange = { AppSettingsManager.setEnableAudioVisualizer(it) },
+                onProgressColorChange = { AppSettingsManager.setVisualizerProgressColor(it) },
+                onCircleColorChange = { AppSettingsManager.setVisualizerCircleColor(it) },
+                onDismissRequest = { showDisplayOptions = false },
             )
         }
 
