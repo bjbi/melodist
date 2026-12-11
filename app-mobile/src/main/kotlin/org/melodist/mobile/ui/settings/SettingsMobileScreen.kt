@@ -92,6 +92,7 @@ fun SettingsMobileScreen(
     val playbackCreds by PlaybackCredentialsManager.credentialsFlow.collectAsState()
 
     var showPlaybackCredsDialog by remember { mutableStateOf(false) }
+    var showPlaybackCoverSettings by remember { mutableStateOf(false) }
     val messageCenterBackAnimatable = remember { Animatable(0f) }
     var isMessageCenterPredictiveBackCommit by remember { mutableStateOf(false) }
     val isMessageCenterBackDragging by remember {
@@ -162,6 +163,13 @@ fun SettingsMobileScreen(
         }
     }
 
+    if (showPlaybackCoverSettings) {
+        PlaybackCoverSettingsScreen(
+            onBack = { showPlaybackCoverSettings = false },
+            isBackHandlerEnabled = isBackHandlerEnabled,
+        )
+        return
+    }
     Surface(
         modifier =
             modifier
@@ -259,7 +267,10 @@ fun SettingsMobileScreen(
 
                 // 外观与主题
                 item {
-                    SettingsAppearanceSection(settings = settings)
+                    SettingsAppearanceSection(
+                        settings = settings,
+                        onOpenPlaybackCover = { showPlaybackCoverSettings = true },
+                    )
                 }
 
                 // 播放、音质与歌词显示

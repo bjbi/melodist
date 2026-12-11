@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -84,7 +83,6 @@ internal fun FullPlayerPortraitLayout(
     visualizerBars: FloatArray? = null,
     visualizerCircleColor: Color = contentPrimary,
     visualizerProgressColor: Color = animatedAccentColor,
-    onOpenDisplayOptions: () -> Unit = {},
     lyricsDismissModifier: Modifier,
     onCollapse: () -> Unit,
     onPlayNext: () -> Unit,
@@ -135,21 +133,6 @@ internal fun FullPlayerPortraitLayout(
                                 onClick = onCollapse,
                             ),
                 )
-
-                // 右上角显示选项入口
-                IconButton(
-                    onClick = onOpenDisplayOptions,
-                    modifier =
-                        Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(if (isCompact) 28.dp else 32.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = "播放页显示选项",
-                        tint = contentSecondary,
-                    )
-                }
             }
 
             // 封面与歌词区域

@@ -121,7 +121,6 @@ import org.melodist.playback.PlaybackManager
 import org.melodist.playback.AudioVisualizerController
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.VisualizerColorPreset
-import org.melodist.mobile.ui.player.components.PlayerDisplayOptionsSheet
 import org.melodist.mobile.ui.player.components.PlayerCoverPrefetcher
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -159,7 +158,6 @@ fun FullPlayerSheet(
     val isRadioMode by PlaybackManager.isRadioMode.collectAsState()
     val isMuted by PlaybackManager.isMuted.collectAsState()
     var displayMode by remember { mutableStateOf(PlayerDisplayMode.Cover) }
-    var showDisplayOptions by remember { mutableStateOf(false) }
     val appSettings by AppSettingsManager.settings.collectAsState()
     val visualizerBands by AudioVisualizerController.bands.collectAsState()
 
@@ -531,7 +529,6 @@ fun FullPlayerSheet(
                 visualizerBars = visualizerBands,
                 visualizerCircleColor = circleVisualizerColor,
                 visualizerProgressColor = progressVisualizerColor,
-                onOpenDisplayOptions = { showDisplayOptions = true },
                 lyricsDismissModifier = verticalDismissModifier(displayMode == PlayerDisplayMode.Lyrics),
                 onCollapse = onCollapse,
                 onPlayNext = onPlayNext,
@@ -574,23 +571,6 @@ fun FullPlayerSheet(
                         navigateAction()
                     }
                 },
-            )
-        }
-
-        // 播放页显示选项（封面形状 / 旋转 / 音频可视化）
-        if (showDisplayOptions) {
-            PlayerDisplayOptionsSheet(
-                circleCover = appSettings.coverShapeCircle,
-                rotateCover = appSettings.coverRotation,
-                visualizerEnabled = appSettings.enableAudioVisualizer,
-                progressColor = appSettings.visualizerProgressColor,
-                circleColor = appSettings.visualizerCircleColor,
-                onCircleCoverChange = { AppSettingsManager.setCoverShapeCircle(it) },
-                onRotateCoverChange = { AppSettingsManager.setCoverRotation(it) },
-                onVisualizerChange = { AppSettingsManager.setEnableAudioVisualizer(it) },
-                onProgressColorChange = { AppSettingsManager.setVisualizerProgressColor(it) },
-                onCircleColorChange = { AppSettingsManager.setVisualizerCircleColor(it) },
-                onDismissRequest = { showDisplayOptions = false },
             )
         }
 

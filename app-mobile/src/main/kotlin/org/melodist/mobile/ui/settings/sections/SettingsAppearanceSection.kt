@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
@@ -59,6 +60,7 @@ import org.melodist.data.AppColorTheme
 import org.melodist.data.AppSettings
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.ThemeMode
+import org.melodist.mobile.ui.settings.SettingsClickableRow
 import org.melodist.mobile.ui.settings.SettingsGroupCard
 import org.melodist.mobile.ui.settings.SettingsGroupTitle
 import org.melodist.mobile.ui.settings.SettingsSwitchRow
@@ -68,6 +70,7 @@ import org.melodist.mobile.ui.theme.parseHexColor
 @Composable
 fun SettingsAppearanceSection(
     settings: AppSettings,
+    onOpenPlaybackCover: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isDynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -121,6 +124,20 @@ fun SettingsAppearanceSection(
                 subtitle = if (isCurrentDark) null else "深色模式下生效",
                 checked = settings.amoledDark,
                 onCheckedChange = { AppSettingsManager.setAmoledDark(it) },
+            )
+
+            // 播放封面与音频可视化（二级页）
+            val coverSummary =
+                buildString {
+                    append(if (settings.coverShapeCircle) "圆形封面" else "方形封面")
+                    if (settings.coverRotation && settings.coverShapeCircle) append(" · 旋转")
+                    append(if (settings.enableAudioVisualizer) " · 可视化开" else " · 可视化关")
+                }
+            SettingsClickableRow(
+                icon = Icons.Rounded.Album,
+                title = "播放封面",
+                subtitle = coverSummary,
+                onClick = onOpenPlaybackCover,
             )
         }
     }
